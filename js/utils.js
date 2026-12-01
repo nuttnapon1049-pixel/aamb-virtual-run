@@ -254,7 +254,7 @@ window.AAMB = window.AAMB || {};
     };
   }
 
-  function compressImageFile(file, maxDim = 1000, quality = 0.72) {
+  function compressImageFile(file, maxDim = 800, quality = 0.65) {
     return new Promise((resolve, reject) => {
       if (!file || !file.type.startsWith('image/')) {
         reject(new Error('กรุณาเลือกไฟล์รูปภาพที่ถูกต้อง'));

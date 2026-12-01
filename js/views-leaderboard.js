@@ -338,8 +338,18 @@ window.AAMB = window.AAMB || {};
             <button type="button" class="btn btn-accent" id="btn-sync-pull-sheets">⬇️ ดึงข้อมูลจาก Sheets</button>
           </div>
 
+          ${db.settings.appsScriptUrl ? `
+            <div class="mt-3" style="padding:12px; background:var(--bg-subtle); border-radius:var(--radius-md); border:1px solid var(--border);">
+              <div class="text-xs font-bold">🔗 ลิงก์สำหรับแจกนักวิ่ง (ส่งข้อมูลถึง Admin อัตโนมัติ):</div>
+              <div class="flex-between mt-1" style="gap:8px;">
+                <input id="runner-invite-url-box" class="form-control" type="text" readonly value="${esc(ns.storage.buildRunnerInviteUrl(db.settings.appsScriptUrl))}" style="font-size:12px; padding:7px 10px;" />
+                <button type="button" class="btn btn-primary btn-sm" id="btn-copy-invite-url">📋 คัดลอกลิงก์</button>
+              </div>
+            </div>
+          ` : ''}
+
           <div id="gas-sync-status" class="mt-3 text-xs text-muted">
-            สถานะ: พร้อมใช้งาน (บันทึก URL และกดซิงค์ได้ทันที)
+            สถานะ: ${db.settings.appsScriptUrl ? 'เชื่อมต่ออัตโนมัติแล้ว (ทุกการสมัครและส่งผลวิ่งจะส่งเข้า Sheet ทันที)' : 'พร้อมใช้งาน (บันทึก URL เพื่อเปิดระบบรับข้อมูลกลางอัตโนมัติ)'}
           </div>
         </div>
       </div>

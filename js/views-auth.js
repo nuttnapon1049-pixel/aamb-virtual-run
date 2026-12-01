@@ -228,7 +228,14 @@ window.AAMB = window.AAMB || {};
             </div>
 
             <div style="margin-top:24px; padding-top:16px; border-top:1px solid rgba(255,255,255,0.12); font-size:12px; color:#94a3b8;">
-              นักวิ่งลงทะเบียนแล้ว ${state.db.runners.length} คน • ผลการวิ่งทั้งหมด ${state.db.runs.length} รายการ
+              <div>นักวิ่งลงทะเบียนแล้ว ${state.db.runners.length} คน • ผลการวิ่งทั้งหมด ${state.db.runs.length} รายการ</div>
+              <div style="margin-top:6px; color:${state.syncMode === 'local-only' ? '#fcd34d' : '#86efac'}; font-weight:600;">
+                ${state.syncMode === 'local-server'
+                  ? '🟢 เชื่อมต่อเซิร์ฟเวอร์กลางแล้ว (ข้อมูลส่งถึง Admin อัตโนมัติ)'
+                  : state.syncMode === 'google-sheets'
+                  ? '☁️ เชื่อมต่อระบบกลาง Google Sheets แล้ว (ส่งถึง Admin อัตโนมัติ)'
+                  : '💾 โหมดใช้งานเฉพาะเครื่อง (ตั้งค่าเซิร์ฟเวอร์กลางหรือ Google Sheets ได้ในหน้า Admin)'}
+              </div>
             </div>
           </div>
 

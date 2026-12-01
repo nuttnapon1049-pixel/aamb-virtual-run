@@ -10,6 +10,9 @@ window.AAMB = window.AAMB || {};
     authMode: 'login',         // 'login' | 'register' | 'admin'
     activeTab: 'dashboard',    // 'dashboard' | 'submit' | 'history' | 'leaderboard' | 'reports' | 'admin-verify' | 'admin-runners'
     editingRunId: null,
+    syncMode: 'local-only',    // 'local-server' | 'google-sheets' | 'local-only'
+    isSyncing: false,
+    lastSyncAt: null,
     filters: {
       historyStatus: 'all',
       historySearch: '',
@@ -36,6 +39,155 @@ window.AAMB = window.AAMB || {};
 
   function persistSession() {
     st.saveSession(state.session);
+  }
+
+  function applyCentralDb(centralDb) {
+    if (!centralDb || !Array.isArray(centralDb.runners) || !Array.isArray(centralDb.runs)) return;
+    const savedGasUrl = state.db.settings.appsScriptUrl || '';
+    state.db = {
+      runners: centralDb.runners,
+      runs: centralDb.runs,
+      settings: Object.assign(
+        { eventName: 'AAMB Virtual Run & Health Challenge', appsScriptUrl: savedGasUrl },
+        centralDb.settings || {},
+        savedGasUrl ? { appsScriptUrl: savedGasUrl } : {}
+      )
+    };
+    state.lastSyncAt = new Date().toISOString();
+    persist();
+  }
+
+  async function syncAction(payload, { silent = false } = {}) {
+    const gasUrl = (state.db.settings.appsScriptUrl || '').trim();
+    if (state.syncMode === 'local-server') {
+      try {
+        state.isSyncing = true;
+        const resp = await fetch('/api/action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (data && data.ok && data.db) {
+          applyCentralDb(data.db);
+        } else if (!silent && data && data.error) {
+          u.showToast(`ซิงค์ข้อมูลกลางไม่สำเร็จ: ${data.error}`, 'warning');
+        }
+      } catch (err) {
+        if (!silent) u.showToast('ไม่สามารถส่งข้อมูลไปเซิร์ฟเวอร์กลางได้ (บันทึกในเครื่องแล้ว)', 'warning');
+      } finally {
+        state.isSyncing = false;
+      }
+      return;
+    }
+
+    if (gasUrl) {
+      try {
+        state.isSyncing = true;
+        const resp = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        const data = await resp.json();
+        if (data && data.ok && data.db) {
+          applyCentralDb(data.db);
+        } else if (!silent && data && data.error) {
+          u.showToast(`ส่งข้อมูลเข้า Google Sheet ไม่สำเร็จ: ${data.error}`, 'warning');
+        }
+      } catch (err) {
+        if (!silent) u.showToast('ส่งข้อมูลเข้า Google Sheet ไม่สำเร็จ (บันทึกในเครื่องไว้แล้ว)', 'warning');
+      } finally {
+        state.isSyncing = false;
+      }
+    }
+  }
+
+  async function refreshFromCentral(silent = false) {
+    const gasUrl = (state.db.settings.appsScriptUrl || '').trim();
+    if (state.syncMode === 'local-server') {
+      try {
+        const resp = await fetch('/api/db', { cache: 'no-store' });
+        const data = await resp.json();
+        if (data && data.ok && data.initialized && data.db) {
+          applyCentralDb(data.db);
+          if (!silent) u.showToast('อัปเดตข้อมูลล่าสุดจากเซิร์ฟเวอร์กลางแล้ว', 'success');
+          safeRenderIfIdle();
+        }
+      } catch {
+        if (!silent) u.showToast('ไม่สามารถดึงข้อมูลจากเซิร์ฟเวอร์กลางได้', 'error');
+      }
+      return;
+    }
+
+    if (gasUrl) {
+      try {
+        const resp = await fetch(gasUrl);
+        const data = await resp.json();
+        const remoteDb = data && (data.db || data.rawDb);
+        if (data && data.ok && remoteDb) {
+          applyCentralDb(remoteDb);
+          if (!silent) u.showToast('ดึงข้อมูลล่าสุดจากศูนย์กลาง Google Sheets แล้ว', 'success');
+          safeRenderIfIdle();
+        }
+      } catch {
+        if (!silent) u.showToast('ไม่สามารถดึงข้อมูลจาก Google Sheets ได้', 'error');
+      }
+    }
+  }
+
+  function safeRenderIfIdle() {
+    const modalOpen = document.getElementById('modal-root')?.innerHTML.trim();
+    const lightboxOpen = document.getElementById('lightbox-root')?.innerHTML.trim();
+    const activeTag = document.activeElement?.tagName;
+    if (modalOpen || lightboxOpen || activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+      return;
+    }
+    render();
+  }
+
+  async function initCentralSync() {
+    const urlApi = st.getApiParamFromUrl();
+    if (urlApi) {
+      state.db.settings.appsScriptUrl = urlApi;
+      persist();
+    }
+
+    const hasLocalServer = await st.detectLocalServer();
+    if (hasLocalServer) {
+      state.syncMode = 'local-server';
+      try {
+        const resp = await fetch('/api/db', { cache: 'no-store' });
+        const data = await resp.json();
+        if (data && data.ok) {
+          if (data.initialized && data.db) {
+            applyCentralDb(data.db);
+          } else {
+            await syncAction({ action: 'initIfEmpty', db: state.db }, { silent: true });
+          }
+        }
+      } catch {}
+      render();
+      return;
+    }
+
+    if (state.db.settings.appsScriptUrl) {
+      state.syncMode = 'google-sheets';
+      render();
+      try {
+        const resp = await fetch(state.db.settings.appsScriptUrl);
+        const data = await resp.json();
+        const remoteDb = data && (data.db || data.rawDb);
+        if (data && data.ok && remoteDb && Array.isArray(remoteDb.runners)) {
+          if (remoteDb.runners.length > 0 || remoteDb.runs.length > 0) {
+            applyCentralDb(remoteDb);
+            safeRenderIfIdle();
+          }
+        }
+      } catch {}
+    } else {
+      state.syncMode = 'local-only';
+    }
   }
 
   function ensureValidView() {
@@ -111,10 +263,16 @@ window.AAMB = window.AAMB || {};
     } else if (state.activeTab === 'reports') {
       viewHtml = ns.viewsLeaderboard.renderReportsSheetsView(state.db);
     } else if (state.activeTab === 'admin-verify' && isAdmin()) {
-      viewHtml = ns.viewsAdmin.renderAdminVerificationView(state.db, state.filters);
+      viewHtml = ns.viewsAdmin.renderAdminVerificationView(state.db, state.filters, { syncMode: state.syncMode });
     } else if (state.activeTab === 'admin-runners' && isAdmin()) {
       viewHtml = ns.viewsAdmin.renderAdminRunnersView(state.db, state.filters);
     }
+
+    const syncPillLabel = state.syncMode === 'local-server'
+      ? '🟢 เซิร์ฟเวอร์กลาง'
+      : state.syncMode === 'google-sheets'
+      ? '☁️ ซิงค์ Sheets'
+      : '💾 ในเครื่อง';
 
     root.innerHTML = `
       <div class="app-shell">
@@ -128,6 +286,8 @@ window.AAMB = window.AAMB || {};
               </div>
             </div>
             <div class="topbar-actions">
+              <span class="badge" style="background:rgba(255,255,255,0.12); color:#e2e8f0; font-size:11.5px;">${syncPillLabel}</span>
+              ${state.syncMode !== 'local-only' ? `<button type="button" class="btn btn-outline-light btn-sm" id="btn-top-refresh" title="ดึงข้อมูลล่าสุดจากศูนย์กลาง">🔄</button>` : ''}
               ${isAdmin() ? `
                 <span class="admin-badge-top">🛡️ ผู้ดูแลระบบ (Admin)</span>
                 ${runner ? `<button type="button" class="btn btn-outline-light btn-sm" id="btn-switch-to-runner">กลับหน้านักวิ่ง (${u.escapeHtml(runner.name)})</button>` : ''}
@@ -237,6 +397,7 @@ window.AAMB = window.AAMB || {};
         persistSession();
         state.activeTab = 'dashboard';
         u.showToast(`ลงทะเบียนสำเร็จ! หมายเลข BIB ของคุณคือ ${newRunner.bib}`, 'success');
+        syncAction({ action: 'upsertRunner', runner: newRunner });
         render();
       });
     }
@@ -285,6 +446,11 @@ window.AAMB = window.AAMB || {};
         render();
       });
     });
+
+    const btnTopRefresh = document.getElementById('btn-top-refresh');
+    if (btnTopRefresh) {
+      btnTopRefresh.addEventListener('click', () => refreshFromCentral(false));
+    }
 
     const btnLogout = document.getElementById('btn-logout');
     if (btnLogout) {
@@ -373,6 +539,7 @@ window.AAMB = window.AAMB || {};
       btn.addEventListener('click', () => {
         runner.goalKm = Number(btn.getAttribute('data-quick-goal'));
         persist();
+        syncAction({ action: 'upsertRunner', runner });
         u.showToast(`อัปเดตเป้าหมายเป็น ${runner.goalKm} กม. แล้ว`, 'success');
         render();
       });
@@ -414,6 +581,7 @@ window.AAMB = window.AAMB || {};
       }
       runner.goalKm = val;
       persist();
+      syncAction({ action: 'upsertRunner', runner });
       u.closeModal();
       u.showToast(`อัปเดตเป้าหมายเป็น ${val} กม. แล้ว`, 'success');
       render();
@@ -453,6 +621,7 @@ window.AAMB = window.AAMB || {};
         return;
       }
 
+      let targetRunner = runner;
       if (isNewRunner) {
         const created = {
           id: st.genId('runr'),
@@ -467,6 +636,7 @@ window.AAMB = window.AAMB || {};
           createdAt: new Date().toISOString()
         };
         state.db.runners.push(created);
+        targetRunner = created;
         u.showToast(`เพิ่มนักวิ่ง ${created.name} (${created.bib}) เรียบร้อย`, 'success');
       } else {
         runner.name = data.name;
@@ -483,6 +653,7 @@ window.AAMB = window.AAMB || {};
       }
 
       persist();
+      syncAction({ action: 'upsertRunner', runner: targetRunner });
       u.closeModal();
       render();
     });
@@ -631,6 +802,7 @@ window.AAMB = window.AAMB || {};
       const calories = u.calcCalories(distanceKm, durationSeconds, runner.weightKg, activityType);
       const editId = e.target.getAttribute('data-edit-id');
 
+      let savedRun = null;
       if (editId) {
         const existing = state.db.runs.find((r) => r.id === editId && r.runnerId === runner.id);
         if (existing) {
@@ -645,11 +817,12 @@ window.AAMB = window.AAMB || {};
           existing.status = 'pending';
           existing.rejectReason = '';
           existing.updatedAt = new Date().toISOString();
+          savedRun = existing;
           u.showToast('บันทึกการแก้ไขและส่งตรวจสอบใหม่แล้ว', 'success');
         }
         state.editingRunId = null;
       } else {
-        state.db.runs.push({
+        savedRun = {
           id: st.genId('run'),
           runnerId: runner.id,
           activityType,
@@ -663,11 +836,16 @@ window.AAMB = window.AAMB || {};
           status: 'pending',
           rejectReason: '',
           createdAt: new Date().toISOString()
-        });
+        };
+        state.db.runs.push(savedRun);
         u.showToast(`ส่งผล${u.getActivityInfo(activityType).label}สำเร็จ! สถานะ: รอตรวจสอบ (Pending)`, 'success');
       }
 
       persist();
+      if (savedRun) {
+        syncAction({ action: 'upsertRunner', runner }, { silent: true })
+          .then(() => syncAction({ action: 'upsertRun', run: savedRun }));
+      }
       state.activeTab = 'history';
       render();
     });
@@ -709,6 +887,7 @@ window.AAMB = window.AAMB || {};
         if (!confirm(`ต้องการลบรายการวิ่ง "${run.route}" (${Number(run.distanceKm).toFixed(2)} กม.) ใช่หรือไม่?`)) return;
         state.db.runs = state.db.runs.filter((r) => r.id !== id);
         persist();
+        syncAction({ action: 'deleteRun', runId: id });
         u.showToast('ลบรายการวิ่งเรียบร้อยแล้ว', 'info');
         render();
       });
@@ -769,13 +948,14 @@ window.AAMB = window.AAMB || {};
           if (!incomingRuns) throw new Error('รูปแบบไฟล์ JSON ไม่ถูกต้อง');
 
           let added = 0;
+          const importedList = [];
           const existingIds = new Set(state.db.runs.map((r) => r.id));
           incomingRuns.forEach((item) => {
             if (!item || !item.distanceKm || !item.date) return;
             const id = item.id && !existingIds.has(item.id) ? item.id : st.genId('run');
             const actType = item.activityType === 'walk' ? 'walk' : 'run';
             existingIds.add(id);
-            state.db.runs.push({
+            const runObj = {
               id,
               runnerId: runner.id,
               activityType: actType,
@@ -789,10 +969,17 @@ window.AAMB = window.AAMB || {};
               status: ['approved', 'pending', 'rejected'].includes(item.status) ? item.status : 'pending',
               rejectReason: item.rejectReason || '',
               createdAt: item.createdAt || new Date().toISOString()
-            });
+            };
+            state.db.runs.push(runObj);
+            importedList.push(runObj);
             added += 1;
           });
           persist();
+          if (state.syncMode === 'local-server') {
+            syncAction({ action: 'mergeData', data: { runners: [runner], runs: importedList } });
+          } else if (state.db.settings.appsScriptUrl) {
+            importedList.forEach((rn) => syncAction({ action: 'upsertRun', run: rn }, { silent: true }));
+          }
           u.showToast(`นำเข้าข้อมูลวิ่งสำเร็จ ${added} รายการ`, 'success');
           render();
         } catch (err) {
@@ -804,6 +991,51 @@ window.AAMB = window.AAMB || {};
 
   // --- Admin Verification ---
   function bindAdminVerifyEvents() {
+    const btnRefresh = document.getElementById('btn-admin-refresh-central');
+    if (btnRefresh) {
+      btnRefresh.addEventListener('click', () => refreshFromCentral(false));
+    }
+
+    const btnCopyInvite = document.getElementById('btn-admin-copy-invite');
+    if (btnCopyInvite) {
+      btnCopyInvite.addEventListener('click', async () => {
+        const inviteUrl = st.buildRunnerInviteUrl(state.db.settings.appsScriptUrl);
+        if (!inviteUrl) return;
+        await copyTextToClipboard(inviteUrl);
+        u.showToast('คัดลอกลิงก์สำหรับแจกนักวิ่งแล้ว! ส่งลิงก์นี้ให้ทุกคนใช้งานได้เลย', 'success');
+      });
+    }
+
+    const mergeInput = document.getElementById('input-admin-merge-json');
+    if (mergeInput) {
+      mergeInput.addEventListener('change', async () => {
+        const files = Array.from(mergeInput.files || []);
+        if (files.length === 0) return;
+        let totalRunners = 0;
+        let totalRuns = 0;
+        try {
+          for (const file of files) {
+            const parsed = JSON.parse(await file.text());
+            const res = st.mergeIncomingData(state.db, parsed);
+            state.db = res.db;
+            totalRunners += res.addedRunners;
+            totalRuns += res.addedRuns;
+          }
+          persist();
+          if (state.syncMode === 'local-server') {
+            await syncAction({ action: 'replaceAll', db: state.db });
+          } else if (state.db.settings.appsScriptUrl) {
+            const { runnerRows, runRows } = ns.viewsLeaderboard.buildReportTables(state.db);
+            await syncAction({ action: 'replaceAll', db: state.db, runners: runnerRows, runs: runRows });
+          }
+          u.showToast(`รวมข้อมูลจากไฟล์สำเร็จ (เพิ่มนักวิ่ง ${totalRunners} คน, ผลวิ่ง ${totalRuns} รายการ)`, 'success');
+          render();
+        } catch (err) {
+          u.showToast(err.message || 'ไม่สามารถอ่านไฟล์ JSON ที่นำเข้าได้', 'error');
+        }
+      });
+    }
+
     document.querySelectorAll('[data-admin-verify-status]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.filters.adminVerifyStatus = btn.getAttribute('data-admin-verify-status');
@@ -820,6 +1052,7 @@ window.AAMB = window.AAMB || {};
         run.rejectReason = '';
         run.reviewedAt = new Date().toISOString();
         persist();
+        syncAction({ action: 'upsertRun', run });
         u.showToast('อนุมัติผลการวิ่งเรียบร้อยแล้ว', 'success');
         render();
       });
@@ -877,6 +1110,7 @@ window.AAMB = window.AAMB || {};
       run.rejectReason = reason;
       run.reviewedAt = new Date().toISOString();
       persist();
+      syncAction({ action: 'upsertRun', run });
       u.closeModal();
       u.showToast('ปฏิเสธรายการพร้อมแจ้งเหตุผลแล้ว', 'info');
       render();
@@ -931,6 +1165,7 @@ window.AAMB = window.AAMB || {};
         if (state.session.runnerId === id) state.session.runnerId = null;
         persist();
         persistSession();
+        syncAction({ action: 'deleteRunner', runnerId: id });
         u.showToast(`ลบนักวิ่ง ${runner.name} เรียบร้อย`, 'info');
         render();
       });
@@ -962,6 +1197,7 @@ window.AAMB = window.AAMB || {};
             settings: Object.assign({ eventName: 'AAMB Virtual Run & Health Challenge', appsScriptUrl: '' }, parsed.settings || {})
           };
           persist();
+          syncAction({ action: 'replaceAll', db: state.db });
           u.showToast('กู้คืนฐานข้อมูลทั้งหมดสำเร็จ', 'success');
           render();
         } catch (err) {
@@ -975,6 +1211,7 @@ window.AAMB = window.AAMB || {};
       btnReset.addEventListener('click', () => {
         if (!confirm('โหลดข้อมูลตัวอย่างเริ่มต้นใหม่ทั้งหมด? ข้อมูลปัจจุบันจะถูกแทนที่')) return;
         state.db = st.resetToSampleData();
+        syncAction({ action: 'replaceAll', db: state.db });
         u.showToast('โหลดข้อมูลตัวอย่างเรียบร้อย', 'info');
         render();
       });
@@ -987,6 +1224,7 @@ window.AAMB = window.AAMB || {};
         state.db = st.clearAllData();
         state.session = { role: 'admin', runnerId: null };
         persistSession();
+        syncAction({ action: 'replaceAll', db: state.db });
         u.showToast('ล้างข้อมูลทั้งหมดเรียบร้อย พร้อมรับสมัครนักวิ่งจริง', 'warning');
         render();
       });
@@ -1076,10 +1314,24 @@ window.AAMB = window.AAMB || {};
     const statusEl = document.getElementById('gas-sync-status');
 
     document.getElementById('btn-save-gas-url').addEventListener('click', () => {
-      state.db.settings.appsScriptUrl = urlInput.value.trim();
+      const url = urlInput.value.trim();
+      state.db.settings.appsScriptUrl = url;
+      if (state.syncMode !== 'local-server') {
+        state.syncMode = url ? 'google-sheets' : 'local-only';
+      }
       persist();
       u.showToast('บันทึก Google Apps Script Web App URL แล้ว', 'success');
+      render();
     });
+
+    const btnCopyInvite = document.getElementById('btn-copy-invite-url');
+    if (btnCopyInvite) {
+      btnCopyInvite.addEventListener('click', async () => {
+        const inviteUrl = document.getElementById('runner-invite-url-box').value;
+        await copyTextToClipboard(inviteUrl);
+        u.showToast('คัดลอกลิงก์สำหรับแจกนักวิ่งแล้ว! ทุกคนที่เปิดลิงก์นี้จะส่งข้อมูลถึง Admin อัตโนมัติ', 'success');
+      });
+    }
 
     document.getElementById('btn-view-gas-code').addEventListener('click', () => {
       u.openModal(`
@@ -1105,32 +1357,26 @@ window.AAMB = window.AAMB || {};
         return;
       }
       state.db.settings.appsScriptUrl = url;
+      if (state.syncMode !== 'local-server') {
+        state.syncMode = 'google-sheets';
+      }
       persist();
       statusEl.textContent = 'กำลังส่งข้อมูลขึ้น Google Sheets...';
 
       try {
-        // Strip large base64 images inside rawDb clone only if huge? Keep full DB or strip >50KB if needed; Sheets cell limit is 50k chars.
-        // We send clean light rawDb without huge inline base64 strings if any exceed 40k chars so _RawDB cell never overflows 50k limit!
-        const lightDb = {
-          runners: state.db.runners,
-          runs: state.db.runs.map((r) => ({
-            ...r,
-            imageUrl: r.imageUrl && r.imageUrl.length > 15000 ? '' : r.imageUrl
-          })),
-          settings: state.db.settings
-        };
         const resp = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
+            action: 'replaceAll',
             runners: runnerRows,
             runs: runRows,
-            rawDb: lightDb
+            db: { runners: state.db.runners, runs: state.db.runs }
           })
         });
         const data = await resp.json();
         if (!data.ok) throw new Error(data.error || 'ซิงค์ไม่สำเร็จ');
-        statusEl.textContent = `ซิงค์ขึ้น Google Sheets สำเร็จล่าสุด: ${new Date().toLocaleTimeString('th-TH')} (${data.runnersCount} นักวิ่ง, ${data.runsCount} รายการ)`;
+        statusEl.textContent = `ซิงค์ขึ้น Google Sheets สำเร็จล่าสุด: ${new Date().toLocaleTimeString('th-TH')} (${state.db.runners.length} นักวิ่ง, ${state.db.runs.length} รายการ)`;
         u.showToast('ซิงค์ข้อมูลขึ้น Google Sheets สำเร็จ!', 'success');
       } catch (err) {
         statusEl.textContent = `เกิดข้อผิดพลาด: ${err.message}`;
@@ -1145,19 +1391,18 @@ window.AAMB = window.AAMB || {};
         return;
       }
       state.db.settings.appsScriptUrl = url;
+      if (state.syncMode !== 'local-server') {
+        state.syncMode = 'google-sheets';
+      }
       persist();
       statusEl.textContent = 'กำลังดึงข้อมูลจาก Google Sheets...';
 
       try {
         const resp = await fetch(url);
         const data = await resp.json();
-        if (!data.ok || !data.rawDb) throw new Error(data.error || 'ไม่พบข้อมูลใน Google Sheets');
-        state.db = {
-          runners: Array.isArray(data.rawDb.runners) ? data.rawDb.runners : [],
-          runs: Array.isArray(data.rawDb.runs) ? data.rawDb.runs : [],
-          settings: Object.assign({ eventName: 'AAMB Virtual Run & Health Challenge', appsScriptUrl: url }, data.rawDb.settings || {}, { appsScriptUrl: url })
-        };
-        persist();
+        const remoteDb = data && (data.db || data.rawDb);
+        if (!data.ok || !remoteDb) throw new Error(data.error || 'ไม่พบข้อมูลใน Google Sheets');
+        applyCentralDb(remoteDb);
         u.showToast(`ดึงข้อมูลจาก Google Sheets สำเร็จ (${state.db.runners.length} นักวิ่ง)`, 'success');
         render();
       } catch (err) {
@@ -1170,5 +1415,11 @@ window.AAMB = window.AAMB || {};
   // Boot app
   document.addEventListener('DOMContentLoaded', () => {
     render();
+    initCentralSync();
+    setInterval(() => {
+      if (state.syncMode !== 'local-only' && ['admin-verify', 'admin-runners', 'leaderboard'].includes(state.activeTab)) {
+        refreshFromCentral(true);
+      }
+    }, 15000);
   });
 })(window.AAMB);

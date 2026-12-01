@@ -357,7 +357,7 @@ window.AAMB = window.AAMB || {};
           </div>
           <div class="flex-center">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-export-my-csv">📄 Export CSV</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-export-my-json">💾 Backup JSON</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-export-my-json">📤 Export JSON (ส่งให้ Admin / สำรอง)</button>
             <label class="btn btn-accent btn-sm" style="cursor:pointer;">
               📥 Import JSON
               <input type="file" id="input-import-my-json" accept=".json,application/json" style="display:none;" />

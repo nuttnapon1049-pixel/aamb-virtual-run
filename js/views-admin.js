@@ -1,11 +1,13 @@
 window.AAMB = window.AAMB || {};
 
 (function (ns) {
-  function renderAdminVerificationView(db, filters) {
+  function renderAdminVerificationView(db, filters, syncInfo = {}) {
     const u = ns.utils;
     const esc = u.escapeHtml;
     const statusFilter = filters.adminVerifyStatus || 'pending';
     const runnerMap = new Map(db.runners.map((r) => [r.id, r]));
+    const syncMode = syncInfo.syncMode || 'local-only';
+    const hasCentral = syncMode === 'local-server' || syncMode === 'google-sheets';
 
     const sortedRuns = [...db.runs].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
@@ -50,6 +52,29 @@ window.AAMB = window.AAMB || {};
           <div class="stat-label"><span>นักวิ่งทั้งหมด</span><span>👥</span></div>
           <div class="stat-value tabular">${db.runners.length}</div>
           <div class="stat-sub">บัญชีผู้สมัครในระบบ</div>
+        </div>
+      </div>
+
+      <div class="card mb-3" style="padding:14px 18px; border-color:${hasCentral ? '#a7f3d0' : '#fde68a'}; background:${hasCentral ? '#f0fdf4' : '#fffbeb'};">
+        <div class="flex-between">
+          <div style="font-size:13px;">
+            <strong>${syncMode === 'local-server' ? '🟢 เชื่อมต่อเซิร์ฟเวอร์กลาง (Local Server) แล้ว' : syncMode === 'google-sheets' ? '☁️ เชื่อมต่อศูนย์กลาง Google Sheets อัตโนมัติแล้ว' : '⚠️ ยังไม่ได้เชื่อมต่อฐานข้อมูลกลาง (กำลังเก็บเฉพาะในเครื่องนี้)'}</strong>
+            <div class="text-xs text-muted" style="margin-top:2px;">
+              ${syncMode === 'local-server'
+                ? 'นักวิ่งทุกคนในวง Wi-Fi / เซิร์ฟเวอร์นี้จะส่งข้อมูลมาเก็บที่ Admin โดยตรง (data/aamb-db.json)'
+                : syncMode === 'google-sheets'
+                ? 'นักวิ่งทุกคนที่เปิดผ่านลิงก์เชิญจะส่งข้อมูลเข้า Google Sheet ของ Admin โดยตรง'
+                : 'แนะนำให้เปิดผ่าน start-server.bat (LAN/Wi-Fi) หรือตั้งค่า Google Apps Script URL ในแท็บ "รายงาน / Sheets" แล้วคัดลอกลิงก์แจกนักวิ่ง'}
+            </div>
+          </div>
+          <div class="flex-center">
+            ${hasCentral ? `<button type="button" class="btn btn-primary btn-sm" id="btn-admin-refresh-central">🔄 ดึงข้อมูลล่าสุดจากนักวิ่ง</button>` : ''}
+            ${db.settings.appsScriptUrl ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-admin-copy-invite">🔗 คัดลอกลิงก์แจกนักวิ่ง</button>` : ''}
+            <label class="btn btn-accent btn-sm" style="cursor:pointer;">
+              📥 รวมไฟล์ส่งจากนักวิ่ง (Merge JSON)
+              <input type="file" id="input-admin-merge-json" accept=".json,application/json" multiple style="display:none;" />
+            </label>
+          </div>
         </div>
       </div>
 
