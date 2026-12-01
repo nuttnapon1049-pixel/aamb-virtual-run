@@ -18,7 +18,42 @@ window.AAMB = window.AAMB || {};
         age: 31,
         weightKg: 66,
         heightCm: 173,
-        createdAt: '2026-11-01T08:00:00Z'
+        createdAt: '2026-11-01T08:00:00Z',
+        healthHistory: [
+          {
+            id: 'hlth_seed_1a',
+            recordedAt: '2026-11-01T08:00:00Z',
+            age: 31,
+            weightKg: 69.5,
+            heightCm: 173,
+            bmi: 23.2,
+            bmiStatus: 'น้ำหนักเกิน',
+            editedBy: 'runner',
+            note: 'ลงทะเบียนเริ่มต้น'
+          },
+          {
+            id: 'hlth_seed_1b',
+            recordedAt: '2026-11-15T09:30:00Z',
+            age: 31,
+            weightKg: 67.8,
+            heightCm: 173,
+            bmi: 22.7,
+            bmiStatus: 'ปกติ',
+            editedBy: 'runner',
+            note: 'แก้ไขข้อมูลสุขภาพ'
+          },
+          {
+            id: 'hlth_seed_1c',
+            recordedAt: '2026-11-25T18:10:00Z',
+            age: 31,
+            weightKg: 66,
+            heightCm: 173,
+            bmi: 22.1,
+            bmiStatus: 'ปกติ',
+            editedBy: 'runner',
+            note: 'แก้ไขข้อมูลสุขภาพ'
+          }
+        ]
       },
       {
         id: 'runr_002',
@@ -354,6 +389,9 @@ function doPost(e) {
       if (payload.runners && payload.runs) {
         writeSheet_(ss, 'Runners_Health', getRunnerHeaders_(), payload.runners);
         writeSheet_(ss, 'Run_History', getRunHeaders_(), payload.runs);
+        if (payload.healthHistory) {
+          writeSheet_(ss, 'Health_History', getHealthHeaders_(), payload.healthHistory);
+        }
       } else {
         rebuildReportsFromStore_(ss);
       }
@@ -417,6 +455,13 @@ function getRunHeaders_() {
   return [
     'Run_ID', 'BIB', 'Runner_Name', 'Team', 'Activity_Type', 'Date', 'Route',
     'Distance_km', 'Duration', 'Pace', 'Calories', 'Status', 'Reject_Reason', 'Notes'
+  ];
+}
+
+function getHealthHeaders_() {
+  return [
+    'BIB', 'Runner_Name', 'Team', 'Recorded_At', 'Age', 'Weight_kg',
+    'Height_cm', 'BMI', 'BMI_Status', 'Weight_Change_kg', 'BMI_Change', 'Edited_By', 'Note'
   ];
 }
 
@@ -595,8 +640,28 @@ function rebuildReportsFromStore_(ss) {
     ];
   });
 
+  var healthRows = [];
+  db.runners.forEach(function (r) {
+    var list = Array.isArray(r.healthHistory) ? r.healthHistory : [];
+    list.sort(function (a, b) { return String(a.recordedAt || '').localeCompare(String(b.recordedAt || '')); });
+    list.forEach(function (item, idx) {
+      var prev = idx > 0 ? list[idx - 1] : null;
+      var wDiff = prev ? (Number(item.weightKg) - Number(prev.weightKg)).toFixed(1) : '';
+      var bDiff = (prev && item.bmi !== null && prev.bmi !== null) ? (Number(item.bmi) - Number(prev.bmi)).toFixed(1) : '';
+      var bmiObj = calcBmi_(item.weightKg, item.heightCm);
+      healthRows.push([
+        r.bib || '', r.name || '', r.team || '', item.recordedAt || '',
+        item.age || '', item.weightKg || '', item.heightCm || '',
+        item.bmi !== undefined && item.bmi !== null ? item.bmi : bmiObj.val,
+        item.bmiStatus || bmiObj.status, wDiff, bDiff,
+        item.editedBy || 'runner', item.note || ''
+      ]);
+    });
+  });
+
   writeSheet_(ss, 'Runners_Health', getRunnerHeaders_(), runnerRows);
   writeSheet_(ss, 'Run_History', getRunHeaders_(), runRows);
+  writeSheet_(ss, 'Health_History', getHealthHeaders_(), healthRows);
 }
 
 function formatDuration_(sec) {

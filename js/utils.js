@@ -52,6 +52,19 @@ window.AAMB = window.AAMB || {};
     return `${d} ${m} ${y}`;
   }
 
+  function formatDateTimeThai(isoStr) {
+    if (!isoStr) return '-';
+    const dt = new Date(isoStr);
+    if (isNaN(dt.getTime())) return isoStr;
+    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const d = dt.getDate();
+    const m = months[dt.getMonth()];
+    const y = dt.getFullYear() + 543;
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    return `${d} ${m} ${y} ${hh}:${mm}`;
+  }
+
   function formatDuration(totalSeconds) {
     const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
     const h = Math.floor(sec / 3600);
@@ -400,6 +413,139 @@ window.AAMB = window.AAMB || {};
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
 
+  function getHealthHistory(runner) {
+    if (!runner) return [];
+    if (Array.isArray(runner.healthHistory) && runner.healthHistory.length > 0) {
+      return [...runner.healthHistory].sort((a, b) => (a.recordedAt || '').localeCompare(b.recordedAt || ''));
+    }
+    if (runner.age || runner.weightKg || runner.heightCm) {
+      const bmi = calcBMI(runner.weightKg, runner.heightCm);
+      return [{
+        id: `hlth_init_${runner.id || '0'}`,
+        recordedAt: runner.createdAt || new Date().toISOString(),
+        age: Number(runner.age) || 0,
+        weightKg: Number(runner.weightKg) || 0,
+        heightCm: Number(runner.heightCm) || 0,
+        bmi: bmi.value,
+        bmiStatus: bmi.status,
+        editedBy: 'runner',
+        note: 'ข้อมูลเริ่มต้น'
+      }];
+    }
+    return [];
+  }
+
+  function createHealthSnapshot(age, weightKg, heightCm, options = {}) {
+    const bmi = calcBMI(weightKg, heightCm);
+    return {
+      id: `hlth_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      recordedAt: options.recordedAt || new Date().toISOString(),
+      age: Number(age) || 0,
+      weightKg: Number(weightKg) || 0,
+      heightCm: Number(heightCm) || 0,
+      bmi: bmi.value,
+      bmiStatus: bmi.status,
+      editedBy: options.editedBy || 'runner',
+      note: options.note || 'แก้ไขข้อมูลสุขภาพ'
+    };
+  }
+
+  function recordHealthEdit(runner, prevHealth, options = {}) {
+    if (!runner) return false;
+    if (!Array.isArray(runner.healthHistory)) {
+      runner.healthHistory = [];
+    }
+    // Preserve previous baseline if this runner had no explicit history array yet
+    if (runner.healthHistory.length === 0 && prevHealth && (prevHealth.age || prevHealth.weightKg || prevHealth.heightCm)) {
+      runner.healthHistory.push(createHealthSnapshot(prevHealth.age, prevHealth.weightKg, prevHealth.heightCm, {
+        recordedAt: runner.createdAt || new Date(Date.now() - 60000).toISOString(),
+        editedBy: 'runner',
+        note: 'ข้อมูลเริ่มต้นก่อนแก้ไข'
+      }));
+    }
+
+    const latest = runner.healthHistory.length > 0
+      ? [...runner.healthHistory].sort((a, b) => (a.recordedAt || '').localeCompare(b.recordedAt || '')).pop()
+      : null;
+
+    const changed = !latest ||
+      Number(latest.age) !== Number(runner.age) ||
+      Number(latest.weightKg) !== Number(runner.weightKg) ||
+      Number(latest.heightCm) !== Number(runner.heightCm);
+
+    if (!changed && !options.force) {
+      return false;
+    }
+
+    runner.healthHistory.push(createHealthSnapshot(runner.age, runner.weightKg, runner.heightCm, {
+      editedBy: options.editedBy || 'runner',
+      note: options.note || (latest ? 'แก้ไขข้อมูลสุขภาพ' : 'ลงทะเบียนเริ่มต้น')
+    }));
+    return true;
+  }
+
+  function renderHealthHistoryTableHtml(runner, limit = 0) {
+    const esc = escapeHtml;
+    const chronological = getHealthHistory(runner);
+    if (chronological.length === 0) {
+      return '<div class="text-sm text-muted" style="padding:16px 0; text-align:center;">ยังไม่มีประวัติข้อมูลสุขภาพ</div>';
+    }
+
+    // Annotate deltas chronologically, then display newest first
+    const withDeltas = chronological.map((entry, idx) => {
+      const prev = idx > 0 ? chronological[idx - 1] : null;
+      const weightDiff = prev && entry.weightKg && prev.weightKg ? Number((entry.weightKg - prev.weightKg).toFixed(1)) : null;
+      const bmiDiff = prev && entry.bmi !== null && prev.bmi !== null ? Number((entry.bmi - prev.bmi).toFixed(1)) : null;
+      return { ...entry, weightDiff, bmiDiff };
+    }).reverse();
+
+    const rows = limit > 0 ? withDeltas.slice(0, limit) : withDeltas;
+
+    const formatDiff = (diff, unit) => {
+      if (diff === null || diff === 0) return '';
+      const sign = diff > 0 ? '+' : '';
+      const color = diff < 0 ? 'var(--success-dark)' : 'var(--danger-dark)';
+      return `<span style="font-size:11px; font-weight:700; color:${color}; margin-left:4px;">(${sign}${diff}${unit})</span>`;
+    };
+
+    return `
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>วัน-เวลาที่บันทึก</th>
+              <th>อายุ</th>
+              <th>น้ำหนัก</th>
+              <th>ส่วนสูง</th>
+              <th>BMI</th>
+              <th>เกณฑ์สุขภาพ</th>
+              <th>ผู้บันทึก / หมายเหตุ</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((item) => {
+              const bmiObj = calcBMI(item.weightKg, item.heightCm);
+              return `
+                <tr>
+                  <td class="tabular" style="white-space:nowrap;">${esc(formatDateTimeThai(item.recordedAt))}</td>
+                  <td class="tabular">${item.age || '-'} ปี</td>
+                  <td class="tabular"><strong>${item.weightKg || '-'}</strong> กก.${formatDiff(item.weightDiff, ' กก.')}</td>
+                  <td class="tabular">${item.heightCm || '-'} ซม.</td>
+                  <td class="tabular font-bold" style="color:${bmiObj.color};">${esc(bmiObj.formatted)}${formatDiff(item.bmiDiff, '')}</td>
+                  <td><span class="badge ${bmiObj.badgeClass}">${esc(item.bmiStatus || bmiObj.status)}</span></td>
+                  <td class="text-xs text-muted">
+                    <span class="badge badge-neutral" style="font-size:11px;">${item.editedBy === 'admin' ? '🛡️ Admin' : '🏃 นักวิ่ง'}</span>
+                    <span style="margin-left:4px;">${esc(item.note || '')}</span>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
   ns.utils = {
     MEDAL_TIERS,
     ACTIVITY_TYPES,
@@ -409,6 +555,7 @@ window.AAMB = window.AAMB || {};
     formatPhone,
     todayISO,
     formatDateThai,
+    formatDateTimeThai,
     formatDuration,
     formatDurationThai,
     calcPaceSecondsPerKm,
@@ -416,6 +563,10 @@ window.AAMB = window.AAMB || {};
     isPaceSuspicious,
     calcCalories,
     calcBMI,
+    getHealthHistory,
+    createHealthSnapshot,
+    recordHealthEdit,
+    renderHealthHistoryTableHtml,
     getRunnerStats,
     compressImageFile,
     showToast,

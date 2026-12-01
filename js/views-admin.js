@@ -246,6 +246,7 @@ window.AAMB = window.AAMB || {};
                     <td class="tabular"><strong>${stats.approvedKm.toFixed(2)}</strong> / ${Number(r.goalKm || 21.1)} กม.</td>
                     <td>
                       <div class="flex-center" style="gap:6px; flex-wrap:nowrap;">
+                        <button type="button" class="btn btn-secondary btn-sm" data-admin-health-history="${esc(r.id)}" title="ประวัติสุขภาพ & BMI">📈 (${u.getHealthHistory(r).length})</button>
                         <button type="button" class="btn btn-secondary btn-sm" data-admin-edit-runner="${esc(r.id)}">✏️ แก้ไข</button>
                         <button type="button" class="btn btn-danger-soft btn-sm" data-admin-delete-runner="${esc(r.id)}">🗑️</button>
                       </div>

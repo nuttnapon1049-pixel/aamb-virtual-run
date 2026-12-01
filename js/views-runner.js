@@ -11,6 +11,13 @@ window.AAMB = window.AAMB || {};
     const totalWithPendingPct = Math.min(100, ((stats.approvedKm + stats.pendingKm) / goalKm) * 100);
     const remainingGoalKm = Math.max(0, goalKm - stats.approvedKm);
     const estKcalPerKm = Math.round(1.036 * (Number(runner.weightKg) || 65));
+    const healthHistory = u.getHealthHistory(runner);
+    const latestHealth = healthHistory.length >= 1 ? healthHistory[healthHistory.length - 1] : null;
+    const prevHealth = healthHistory.length >= 2 ? healthHistory[healthHistory.length - 2] : null;
+    const weightTrend = (latestHealth && prevHealth) ? Number((latestHealth.weightKg - prevHealth.weightKg).toFixed(1)) : null;
+    const bmiTrend = (latestHealth && prevHealth && latestHealth.bmi !== null && prevHealth.bmi !== null)
+      ? Number((latestHealth.bmi - prevHealth.bmi).toFixed(1))
+      : null;
 
     return `
       <!-- Next Medal Motivation Banner -->
@@ -167,7 +174,31 @@ window.AAMB = window.AAMB || {};
             <span>🔥</span>
             <span class="text-xs">ใช้น้ำหนักตัวจริง <strong>${Number(runner.weightKg) || 65} กก.</strong> คำนวณการเผาผลาญ (~${estKcalPerKm} kcal/กม. ตามความเร็ว)</span>
           </div>
+          ${(weightTrend !== null && (weightTrend !== 0 || bmiTrend !== 0)) ? `
+            <div class="alert-box ${weightTrend <= 0 ? 'alert-success' : 'alert-warning'} mt-2" style="padding:9px 12px;">
+              <span>📈</span>
+              <span class="text-xs">
+                เทียบจากครั้งก่อน: น้ำหนัก <strong>${weightTrend > 0 ? '+' : ''}${weightTrend} กก.</strong>
+                ${bmiTrend !== null ? ` • BMI <strong>${bmiTrend > 0 ? '+' : ''}${bmiTrend}</strong>` : ''}
+              </span>
+            </div>
+          ` : ''}
         </div>
+      </div>
+
+      <!-- Health & BMI History Card -->
+      <div class="card mt-3">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">📈 ประวัติข้อมูลสุขภาพ &amp; ค่า BMI (${healthHistory.length} รายการ)</h3>
+            <p class="card-subtitle">ระบบจะบันทึกประวัติ อายุ น้ำหนัก ส่วนสูง และค่า BMI ให้อัตโนมัติทุกครั้งที่มีการแก้ไขข้อมูล</p>
+          </div>
+          <div class="flex-center">
+            ${healthHistory.length > 5 ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-view-all-health-history">ดูทั้งหมด (${healthHistory.length})</button>` : ''}
+            <button type="button" class="btn btn-primary btn-sm" id="btn-log-health-now">✏️ อัปเดตข้อมูลสุขภาพ</button>
+          </div>
+        </div>
+        ${u.renderHealthHistoryTableHtml(runner, 5)}
       </div>
     `;
   }

@@ -389,8 +389,10 @@ window.AAMB = window.AAMB || {};
           age: data.age,
           weightKg: data.weightKg,
           heightCm: data.heightCm,
-          createdAt: new Date().toISOString()
+          createdAt: new Date().toISOString(),
+          healthHistory: []
         };
+        u.recordHealthEdit(newRunner, null, { editedBy: 'runner', note: 'ลงทะเบียนเริ่มต้น', force: true });
         state.db.runners.push(newRunner);
         persist();
         state.session = { role: 'runner', runnerId: newRunner.id };
@@ -554,6 +556,29 @@ window.AAMB = window.AAMB || {};
     if (btnEditProfile) {
       btnEditProfile.addEventListener('click', () => openRunnerEditModal(runner, false));
     }
+
+    const btnLogHealthNow = document.getElementById('btn-log-health-now');
+    if (btnLogHealthNow) {
+      btnLogHealthNow.addEventListener('click', () => openRunnerEditModal(runner, false));
+    }
+
+    const btnViewAllHealth = document.getElementById('btn-view-all-health-history');
+    if (btnViewAllHealth) {
+      btnViewAllHealth.addEventListener('click', () => openHealthHistoryModal(runner));
+    }
+  }
+
+  function openHealthHistoryModal(runner) {
+    u.openModal(`
+      <h3 style="margin:0 0 6px;">📈 ประวัติข้อมูลสุขภาพ &amp; ค่า BMI — ${u.escapeHtml(runner.name)} (${u.escapeHtml(runner.bib)})</h3>
+      <p class="text-sm text-muted" style="margin:0 0 14px;">บันทึกอายุ น้ำหนัก ส่วนสูง และค่า BMI ทุกครั้งที่มีการแก้ไขข้อมูล</p>
+      ${u.renderHealthHistoryTableHtml(runner, 0)}
+      <div class="flex-between mt-3">
+        <span class="text-xs text-muted">ทั้งหมด ${u.getHealthHistory(runner).length} รายการ</span>
+        <button type="button" class="btn btn-secondary" id="hlth-modal-close">ปิดหน้าต่าง</button>
+      </div>
+    `, true);
+    document.getElementById('hlth-modal-close').addEventListener('click', u.closeModal);
   }
 
   function openGoalModal(runner) {
@@ -622,6 +647,7 @@ window.AAMB = window.AAMB || {};
       }
 
       let targetRunner = runner;
+      let healthRecorded = false;
       if (isNewRunner) {
         const created = {
           id: st.genId('runr'),
@@ -633,12 +659,23 @@ window.AAMB = window.AAMB || {};
           age: data.age,
           weightKg: data.weightKg,
           heightCm: data.heightCm,
-          createdAt: new Date().toISOString()
+          createdAt: new Date().toISOString(),
+          healthHistory: []
         };
+        u.recordHealthEdit(created, null, {
+          editedBy: isAdminEdit ? 'admin' : 'runner',
+          note: 'ลงทะเบียนเริ่มต้น',
+          force: true
+        });
         state.db.runners.push(created);
         targetRunner = created;
         u.showToast(`เพิ่มนักวิ่ง ${created.name} (${created.bib}) เรียบร้อย`, 'success');
       } else {
+        const prevHealth = {
+          age: runner.age,
+          weightKg: runner.weightKg,
+          heightCm: runner.heightCm
+        };
         runner.name = data.name;
         runner.phone = data.phone;
         runner.team = data.team;
@@ -649,7 +686,16 @@ window.AAMB = window.AAMB || {};
         if (isAdminEdit && data.bib) {
           runner.bib = data.bib;
         }
-        u.showToast('บันทึกข้อมูลส่วนตัวและสุขภาพเรียบร้อยแล้ว', 'success');
+        healthRecorded = u.recordHealthEdit(runner, prevHealth, {
+          editedBy: isAdminEdit ? 'admin' : 'runner',
+          note: isAdminEdit ? 'แอดมินแก้ไขข้อมูลสุขภาพ' : 'นักวิ่งอัปเดตข้อมูลสุขภาพ'
+        });
+        u.showToast(
+          healthRecorded
+            ? 'บันทึกข้อมูลส่วนตัวและเพิ่มประวัติสุขภาพ & BMI เรียบร้อยแล้ว'
+            : 'บันทึกข้อมูลส่วนตัวเรียบร้อยแล้ว',
+          'success'
+        );
       }
 
       persist();
@@ -1146,6 +1192,14 @@ window.AAMB = window.AAMB || {};
       });
     }
 
+    document.querySelectorAll('[data-admin-health-history]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-admin-health-history');
+        const runner = state.db.runners.find((r) => r.id === id);
+        if (runner) openHealthHistoryModal(runner);
+      });
+    });
+
     document.querySelectorAll('[data-admin-edit-runner]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-admin-edit-runner');
@@ -1272,7 +1326,7 @@ window.AAMB = window.AAMB || {};
   }
 
   function bindReportsEvents() {
-    const { runnerHeaders, runnerRows, runHeaders, runRows } = ns.viewsLeaderboard.buildReportTables(state.db);
+    const { runnerHeaders, runnerRows, runHeaders, runRows, healthHeaders, healthRows } = ns.viewsLeaderboard.buildReportTables(state.db);
 
     const toCsv = (headers, rows) =>
       '\uFEFF' + [headers, ...rows].map((row) => row.map(u.csvEscape).join(',')).join('\r\n');
@@ -1292,6 +1346,11 @@ window.AAMB = window.AAMB || {};
       u.showToast('ดาวน์โหลด CSV ประวัติการวิ่งทั้งหมดเรียบร้อย', 'success');
     });
 
+    document.getElementById('btn-download-csv-health').addEventListener('click', () => {
+      u.downloadFile(`aamb-health-history-${u.todayISO()}.csv`, toCsv(healthHeaders, healthRows), 'text/csv;charset=utf-8;');
+      u.showToast('ดาวน์โหลด CSV ประวัติข้อมูลสุขภาพ & BMI เรียบร้อย', 'success');
+    });
+
     document.getElementById('btn-copy-sheets-runners').addEventListener('click', async () => {
       try {
         await copyTextToClipboard(toTsv(runnerHeaders, runnerRows));
@@ -1305,6 +1364,15 @@ window.AAMB = window.AAMB || {};
       try {
         await copyTextToClipboard(toTsv(runHeaders, runRows));
         u.showToast('คัดลอกตารางประวัติการวิ่งแล้ว! กด Ctrl+V ลง Google Sheets ได้เลย', 'success');
+      } catch {
+        u.showToast('ไม่สามารถคัดลอกอัตโนมัติได้', 'error');
+      }
+    });
+
+    document.getElementById('btn-copy-sheets-health').addEventListener('click', async () => {
+      try {
+        await copyTextToClipboard(toTsv(healthHeaders, healthRows));
+        u.showToast('คัดลอกตารางประวัติสุขภาพ & BMI แล้ว! กด Ctrl+V ลง Google Sheets ได้เลย', 'success');
       } catch {
         u.showToast('ไม่สามารถคัดลอกอัตโนมัติได้', 'error');
       }
@@ -1371,6 +1439,7 @@ window.AAMB = window.AAMB || {};
             action: 'replaceAll',
             runners: runnerRows,
             runs: runRows,
+            healthHistory: healthRows,
             db: { runners: state.db.runners, runs: state.db.runs }
           })
         });

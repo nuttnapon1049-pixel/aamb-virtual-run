@@ -54,6 +54,9 @@ function doPost(e) {
       if (payload.runners && payload.runs) {
         writeSheet_(ss, 'Runners_Health', getRunnerHeaders_(), payload.runners);
         writeSheet_(ss, 'Run_History', getRunHeaders_(), payload.runs);
+        if (payload.healthHistory) {
+          writeSheet_(ss, 'Health_History', getHealthHeaders_(), payload.healthHistory);
+        }
       } else {
         rebuildReportsFromStore_(ss);
       }
@@ -118,6 +121,13 @@ function getRunHeaders_() {
   return [
     'Run_ID', 'BIB', 'Runner_Name', 'Team', 'Activity_Type', 'Date', 'Route',
     'Distance_km', 'Duration', 'Pace', 'Calories', 'Status', 'Reject_Reason', 'Notes'
+  ];
+}
+
+function getHealthHeaders_() {
+  return [
+    'BIB', 'Runner_Name', 'Team', 'Recorded_At', 'Age', 'Weight_kg',
+    'Height_cm', 'BMI', 'BMI_Status', 'Weight_Change_kg', 'BMI_Change', 'Edited_By', 'Note'
   ];
 }
 
@@ -296,8 +306,28 @@ function rebuildReportsFromStore_(ss) {
     ];
   });
 
+  var healthRows = [];
+  db.runners.forEach(function (r) {
+    var list = Array.isArray(r.healthHistory) ? r.healthHistory : [];
+    list.sort(function (a, b) { return String(a.recordedAt || '').localeCompare(String(b.recordedAt || '')); });
+    list.forEach(function (item, idx) {
+      var prev = idx > 0 ? list[idx - 1] : null;
+      var wDiff = prev ? (Number(item.weightKg) - Number(prev.weightKg)).toFixed(1) : '';
+      var bDiff = (prev && item.bmi !== null && prev.bmi !== null) ? (Number(item.bmi) - Number(prev.bmi)).toFixed(1) : '';
+      var bmiObj = calcBmi_(item.weightKg, item.heightCm);
+      healthRows.push([
+        r.bib || '', r.name || '', r.team || '', item.recordedAt || '',
+        item.age || '', item.weightKg || '', item.heightCm || '',
+        item.bmi !== undefined && item.bmi !== null ? item.bmi : bmiObj.val,
+        item.bmiStatus || bmiObj.status, wDiff, bDiff,
+        item.editedBy || 'runner', item.note || ''
+      ]);
+    });
+  });
+
   writeSheet_(ss, 'Runners_Health', getRunnerHeaders_(), runnerRows);
   writeSheet_(ss, 'Run_History', getRunHeaders_(), runRows);
+  writeSheet_(ss, 'Health_History', getHealthHeaders_(), healthRows);
 }
 
 function formatDuration_(sec) {

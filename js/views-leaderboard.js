@@ -125,7 +125,38 @@ window.AAMB = window.AAMB || {};
       ];
     });
 
-    return { runnerHeaders, runnerRows, runHeaders, runRows };
+    const healthHeaders = [
+      'BIB', 'Runner_Name', 'Team', 'Recorded_At', 'Age', 'Weight_kg',
+      'Height_cm', 'BMI', 'BMI_Status', 'Weight_Change_kg', 'BMI_Change', 'Edited_By', 'Note'
+    ];
+
+    const healthRows = [];
+    db.runners.forEach((r) => {
+      const list = u.getHealthHistory(r);
+      list.forEach((item, idx) => {
+        const prev = idx > 0 ? list[idx - 1] : null;
+        const wDiff = prev && item.weightKg && prev.weightKg ? (Number(item.weightKg) - Number(prev.weightKg)).toFixed(1) : '';
+        const bDiff = (prev && item.bmi !== null && prev.bmi !== null) ? (Number(item.bmi) - Number(prev.bmi)).toFixed(1) : '';
+        const bmiObj = u.calcBMI(item.weightKg, item.heightCm);
+        healthRows.push([
+          r.bib || '',
+          r.name || '',
+          r.team || '',
+          u.formatDateTimeThai(item.recordedAt),
+          item.age || '',
+          item.weightKg || '',
+          item.heightCm || '',
+          item.bmi !== null && item.bmi !== undefined ? item.bmi : bmiObj.formatted,
+          item.bmiStatus || bmiObj.status,
+          wDiff,
+          bDiff,
+          item.editedBy === 'admin' ? 'Admin' : 'Runner',
+          item.note || ''
+        ]);
+      });
+    });
+
+    return { runnerHeaders, runnerRows, runHeaders, runRows, healthHeaders, healthRows };
   }
 
   function renderLeaderboardView(db, filters, currentRunnerId) {
@@ -307,6 +338,13 @@ window.AAMB = window.AAMB || {};
             </button>
             <button type="button" class="btn btn-secondary" id="btn-download-csv-runs">
               ⬇️ ดาวน์โหลด .CSV ประวัติการวิ่งทั้งหมด
+            </button>
+            <div style="border-top:1px solid var(--border); margin:6px 0;"></div>
+            <button type="button" class="btn btn-secondary" id="btn-copy-sheets-health">
+              📋 คัดลอกตารางประวัติข้อมูลสุขภาพ &amp; BMI (Ctrl+V)
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-download-csv-health">
+              ⬇️ ดาวน์โหลด .CSV ประวัติข้อมูลสุขภาพ &amp; BMI
             </button>
           </div>
 
