@@ -258,21 +258,7 @@ window.AAMB = window.AAMB || {};
 
                 <button type="submit" class="btn btn-primary btn-lg mt-3" style="width:100%;">เข้าสู่ระบบนักวิ่ง</button>
 
-                ${sampleRunners.length > 0 ? `
-                  <div class="mt-4" style="padding-top:16px; border-top:1px solid var(--border);">
-                    <div class="text-xs text-muted font-bold mb-2">บัญชีตัวอย่างในระบบ (คลิกเพื่อทดลองเข้าใช้งานทันที):</div>
-                    <div style="display:flex; flex-wrap:wrap; gap:8px;">
-                      ${sampleRunners.map((r) => `
-                        <button type="button" class="quick-runner-chip" data-quick-phone="${esc(r.phone)}">
-                          <span>🏃 ${esc(r.name)}</span>
-                          <span class="text-muted tabular">${esc(r.phone)}</span>
-                        </button>
-                      `).join('')}
-                    </div>
-                  </div>
-                ` : ''}
-              </form>
-            ` : ''}
+                
 
             ${authMode === 'register' ? `
               <form id="register-form">
