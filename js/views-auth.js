@@ -195,9 +195,7 @@ window.AAMB = window.AAMB || {};
   }
 
   function renderAuthPage(state, actions) {
-    const esc = ns.utils.escapeHtml;
     const authMode = state.authMode || 'login';
-    const sampleRunners = state.db.runners.slice(0, 5);
 
     return `
       <div class="auth-page">
@@ -212,7 +210,7 @@ window.AAMB = window.AAMB || {};
                 </div>
               </div>
               <p style="color:#cbd5e1; margin-top:16px; font-size:14.5px;">
-                ระบบกิจกรรมวิ่งสะสมระยะทางและดูแลสุขภาพกำลังพล กองพันซ่อมบำรุงเครื่องบินทหารบก ส่งผลการวิ่งพร้อมหลักฐาน คำนวณ Pace, แคลอรีตามน้ำหนักจริง และติดตามค่า BMI แบบเรียลไทม์
+                ระบบกิจกรรมวิ่งสะสมระยะทางและดูแลสุขภาพองค์กร ส่งผลการวิ่งพร้อมหลักฐาน คำนวณ Pace, แคลอรีตามน้ำหนักจริง และติดตามค่า BMI แบบเรียลไทม์
               </p>
               <div style="display:grid; gap:10px; margin-top:22px;">
                 <div style="background:rgba(255,255,255,0.07); padding:12px 14px; border-radius:12px; font-size:13px;">
@@ -257,8 +255,8 @@ window.AAMB = window.AAMB || {};
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-lg mt-3" style="width:100%;">เข้าสู่ระบบนักวิ่ง</button>
-
-                
+              </form>
+            ` : ''}
 
             ${authMode === 'register' ? `
               <form id="register-form">
@@ -277,7 +275,7 @@ window.AAMB = window.AAMB || {};
                 <div class="form-group">
                   <label class="form-label" for="admin-pin">รหัส PIN ผู้ดูแลระบบ</label>
                   <input id="admin-pin" class="form-control tabular" type="password" required placeholder="กรอก Admin PIN" />
-                  <div class="form-hint">รหัส PIN : <code></code></div> 
+                  <div class="form-hint">รหัส PIN เริ่มต้นสำหรับผู้จัดงาน: <code>admin22022</code></div>
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-lg mt-3" style="width:100%;">เข้าสู่ระบบผู้ดูแล (Admin Dashboard)</button>
