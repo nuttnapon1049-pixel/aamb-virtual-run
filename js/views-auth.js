@@ -275,7 +275,7 @@ window.AAMB = window.AAMB || {};
                 <div class="form-group">
                   <label class="form-label" for="admin-pin">รหัส PIN ผู้ดูแลระบบ</label>
                   <input id="admin-pin" class="form-control tabular" type="password" required placeholder="กรอก Admin PIN" />
-                  <div class="form-hint">รหัส PIN เริ่มต้นสำหรับผู้จัดงาน: <code>admin22022</code></div>
+                  <div class="form-hint">รหัส PIN เริ่มต้นสำหรับผู้จัดงาน: <code></code></div>
                 </div>
 
                 <button type="submit" class="btn btn-primary btn-lg mt-3" style="width:100%;">เข้าสู่ระบบผู้ดูแล (Admin Dashboard)</button>
