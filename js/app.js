@@ -343,13 +343,6 @@ window.AAMB = window.AAMB || {};
       });
     });
 
-    document.querySelectorAll('[data-quick-phone]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const phone = btn.getAttribute('data-quick-phone');
-        loginByPhone(phone);
-      });
-    });
-
     const loginForm = document.getElementById('login-form');
     if (loginForm) {
       loginForm.addEventListener('submit', (e) => {
